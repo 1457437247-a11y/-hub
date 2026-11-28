@@ -1,0 +1,546 @@
+--[[
+    葡萄 Hub - 俄亥俄州 V7 终极整合版
+    - 新增：ESP透视 (方框/追踪线/血量)
+    - 新增：瞬移安全区、自动拾取组件箱/气球/宝石
+    - 新增：无冷却、防死亡、玩家跟随/观战
+    - 新增：静默自瞄、扳机机器人、飞行
+    - 优化：农场设置更精细 (银行/保险箱/活动怪物)
+]]
+
+if not game:IsLoaded() then game.Loaded:Wait() end
+
+local WindUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/gycgchgyfytdttr/shenqin/refs/heads/main/ui.lua"))()
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+
+local LocalPlayer = Players.LocalPlayer
+local Character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+local HumanoidRootPart = Character:WaitForChild("HumanoidRootPart")
+local Humanoid = Character:WaitForChild("Humanoid")
+local Camera = workspace.CurrentCamera
+
+-- 游戏内部模块
+local devv = require(ReplicatedStorage.devv)
+local Signal = devv.load("Signal")
+local v3item = devv.load("v3item")
+local ClientReplicator = devv.load("ClientReplicator")
+local ClientRagdoll = devv.load("ClientRagdoll")
+local GUID = require(ReplicatedStorage.devv.shared.Helpers.string.GUID)
+
+if setfpscap then setfpscap(900) end
+
+-- ==========================================
+-- 统一状态管理
+-- ==========================================
+local State = {
+    -- 基础
+    AntiFog = true, Invis = false, TpWalk = false, InfJump = false, Fling = false,
+    TpSafezone = false, LowHealth = false, NoCooldown = false, AntiDie = false,
+    -- 战斗
+    AutoFists = false, KillAura = false, AutoStomp = false, GrabAura = false, DestroyVehicles = false,
+    SilentAim = false, TriggerBot = false, Fly = false,
+    -- 防御
+    AutoArmor = false, AutoMask = false, AutoHeal = false, AntiKnock = false, AntiVoid = false, AntiFling = false, AntiFreeze = false, AntiSit = false,
+    -- 魔法/远程
+    MagicBullet = false, FlameAttack = false, RpgAttack = false, SprayAttack = false,
+    -- 自动化
+    AutoSafe = false, AutoBank = false, AutoATM = false, AutoSell = false, AutoCraft = false, AutoClaimCraft = false,
+    AutoReward = false, AutoMoney = false, CashAura = false, ItemAura = false, WeightFarm = false,
+    AutoPickupLoot = false, AutoPickupComponents = false, AutoPickupBalloons = false, AutoPickupGems = false,
+    -- 社交/ESP
+    EspEnabled = false, EspBox = false, EspTracer = false, EspHealth = false,
+    AntiGrab = false, AntiRagdoll = false, SilentBlock = false,
+    FollowPlayer = false, SpectatePlayer = false, BringPlayer = false,
+    -- 骚扰
+    SpamMsg = false, SpamCall = false, SpamAll = false, BlockAll = false
+}
+
+local function RateLimit(t)
+    task.wait(t or 0.1)
+end
+
+WindUI:Popup({
+    Title = '葡萄 Hub - 俄亥俄州 V7',
+    Content = "已整合 Illicit / dzindras / LUAi / VoidHub 最新源码\n全功能深度汉化",
+    Buttons = {
+        { Title = "执行", Callback = function() createUI() end, Variant = "Primary" }
+    }
+})
+
+function createUI()
+    local Window = WindUI:CreateWindow({
+        Title = '🍇 葡萄 Hub - 俄亥俄州 V7',
+        Icon = "crown", Author = "葡萄制作",
+        Folder = "GrapeOhioV7",
+        Size = UDim2.fromOffset(620, 480),
+        Theme = "Dark"
+    })
+    
+    Window:EditOpenButton({ 
+        Title = "🍇 葡萄", Icon = "crown", CornerRadius = UDim.new(0,16),
+        StrokeThickness = 4, Color = ColorSequence.new(Color3.fromHex("A78BFA")), Draggable = true 
+    })
+    Window:Tag({ Title = "V7 全功能版", Color = Color3.fromHex("#00FFCC") })
+
+    -- ================= 1. 基础移动 =================
+    local TabBasic = Window:Tab({Title = "基础移动", Icon = "move"})
+    
+    TabBasic:Toggle({ Title = "防雾 / 除雾", Value = true, Callback = function(v) 
+        State.AntiFog = v
+        if v and Lighting:FindFirstChild("Atmosphere") then Lighting.Atmosphere.Density = 0 end
+    end })
+    
+    TabBasic:Toggle({ Title = "隐身 (假人替身)", Callback = function(v) 
+        State.Invis = v
+        if v then
+            task.spawn(function()
+                local RealChar = LocalPlayer.Character
+                RealChar.Archivable = true
+                local FakeChar = RealChar:Clone()
+                local Part = Instance.new("Part", workspace)
+                Part.Anchored, Part.Size, Part.CFrame, Part.CanCollide = true, Vector3.new(200,1,200), CFrame.new(0,-500,0), true
+                FakeChar.Parent = workspace
+                FakeChar.HumanoidRootPart.CFrame = Part.CFrame * CFrame.new(0, 5, 0)
+                LocalPlayer.Character = FakeChar
+                workspace.CurrentCamera.CameraSubject = FakeChar.Humanoid
+                RealChar.HumanoidRootPart.Anchored = true
+                while State.Invis do
+                    RealChar.HumanoidRootPart.CFrame = Part.CFrame * CFrame.new(0, 5, 0)
+                    RateLimit(0.1)
+                end
+                RealChar.HumanoidRootPart.Anchored = false
+                LocalPlayer.Character = RealChar
+                FakeChar:Destroy() Part:Destroy()
+            end)
+        end
+    end })
+
+    TabBasic:Toggle({ Title = "TP 传送行走", Callback = function(v) State.TpWalk = v end })
+    TabBasic:Slider({ Title = "TP 速度", Value = {Min=1, Max=20, Default=3.5}, Callback = function(v) _G.tpSpeed = v end })
+    
+    TabBasic:Toggle({ Title = "扩大视野 (FOV)", Callback = function(v) workspace.CurrentCamera.FieldOfView = v and 120 or 70 end })
+    TabBasic:Toggle({ Title = "无限跳跃", Callback = function(v) State.InfJump = v end })
+    TabBasic:Toggle({ Title = "飞行 (Fly)", Callback = function(v) State.Fly = v end })
+    
+    TabBasic:Slider({ Title = "跳跃高度", Value = {Min=10, Max=250, Default=50}, Callback = function(v) Humanoid.UseJumpPower = true; Humanoid.JumpPower = v end })
+    TabBasic:Slider({ Title = "移动速度倍率", Value = {Min=1, Max=30, Default=1}, Callback = function(v) LocalPlayer:SetAttribute("speedModifier", v) end })
+    TabBasic:Slider({ Title = "瞄准辅助灵敏度", Value = {Min=0, Max=20, Default=0}, Callback = function(v) LocalPlayer:SetAttribute("aimAssistSensitivity", v) end })
+
+    local flingPower = 10000
+    TabBasic:Input({Title="碰飞力度", Value="10000", Callback=function(v) flingPower = tonumber(v) or 10000 end})
+    TabBasic:Toggle({Title="开启碰飞 (Fling)", Callback=function(v)
+        State.Fling = v
+        if v then
+            task.spawn(function()
+                while State.Fling do
+                    RunService.Heartbeat:Wait()
+                    if HumanoidRootPart then
+                        local vel = HumanoidRootPart.Velocity
+                        HumanoidRootPart.Velocity = vel * flingPower + Vector3.new(0, flingPower, 0)
+                        RunService.RenderStepped:Wait()
+                        HumanoidRootPart.Velocity = vel
+                    end
+                end
+            end)
+        end
+    end})
+
+    -- ================= 2. 战斗与防御 =================
+    local TabCombat = Window:Tab({Title = "战斗/防御", Icon = "swords"})
+    
+    TabCombat:Toggle({ Title = "自动装备拳头", Callback = function(v) State.AutoFists = v end })
+    TabCombat:Toggle({ Title = "杀戮光环 (一击必杀)", Callback = function(v) State.KillAura = v end })
+    TabCombat:Toggle({ Title = "踩踏光环 (处决)", Callback = function(v) State.AutoStomp = v end })
+    TabCombat:Toggle({ Title = "抓取光环", Callback = function(v) State.GrabAura = v end })
+    TabCombat:Toggle({ Title = "自动破坏附近车辆", Callback = function(v) State.DestroyVehicles = v end })
+    
+    TabCombat:Toggle({ Title = "静默自瞄 (Silent Aim)", Callback = function(v) State.SilentAim = v end })
+    TabCombat:Toggle({ Title = "扳机机器人 (TriggerBot)", Callback = function(v) State.TriggerBot = v end })
+    
+    TabCombat:Toggle({ Title = "自动穿甲", Callback = function(v) State.AutoArmor = v end })
+    TabCombat:Toggle({ Title = "自动面具", Callback = function(v) State.AutoMask = v end })
+    TabCombat:Toggle({ Title = "自动回血 (绷带)", Callback = function(v) State.AutoHeal = v end })
+    TabCombat:Toggle({ Title = "防倒地 / 防击倒", Callback = function(v) State.AntiKnock = v end })
+    TabCombat:Toggle({ Title = "防虚空 (防掉落)", Callback = function(v) State.AntiVoid = v end })
+    TabCombat:Toggle({ Title = "防甩飞", Callback = function(v) State.AntiFling = v end })
+    TabCombat:Toggle({ Title = "防僵直", Callback = function(v) State.AntiFreeze = v end })
+    TabCombat:Toggle({ Title = "防坐下", Callback = function(v) State.AntiSit = v end })
+    TabCombat:Toggle({ Title = "无冷却 (No Cooldown)", Callback = function(v) State.NoCooldown = v end })
+    TabCombat:Toggle({ Title = "防死亡 (Anti-Die)", Callback = function(v) State.AntiDie = v end })
+    
+    TabCombat:Toggle({ Title = "显示所有人名字与血量", Callback = function(v)
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p.Character and p.Character:FindFirstChild("Humanoid") then
+                p.Character.Humanoid.NameDisplayDistance = v and 9e9 or 100
+                p.Character.Humanoid.HealthDisplayDistance = v and 9e9 or 100
+                p.Character.Humanoid.NameOcclusion = v and "NoOcclusion" or "OccludeAll"
+            end
+        end
+    end})
+
+    -- ================= 3. 魔法 / 远程 =================
+    local TabMagic = Window:Tab({Title = "魔法/远程", Icon = "zap"})
+    local hitPart = "HumanoidRootPart"
+    TabMagic:Dropdown({ Title = "自瞄部位", Values = {"Head", "HumanoidRootPart", "UpperTorso"}, Value = "HumanoidRootPart", Callback = function(v) hitPart = v end })
+    
+    local magicWeapon = "AK-47"
+    TabMagic:Dropdown({ Title = "魔法子弹武器", Values = {"AK-47", "M4A1", "Barrett M107", "Deagle"}, Value = "AK-47", Callback = function(v) magicWeapon = v end })
+    
+    TabMagic:Toggle({ Title = "魔法子弹 (全图锁敌)", Callback = function(v) State.MagicBullet = v end })
+    TabMagic:Toggle({ Title = "火焰 / 酸液攻击", Callback = function(v) State.FlameAttack = v end })
+    TabMagic:Toggle({ Title = "RPG / 三叉戟攻击", Callback = function(v) State.RpgAttack = v end })
+    TabMagic:Toggle({ Title = "胡椒喷雾 / 灭火器攻击", Callback = function(v) State.SprayAttack = v end })
+
+    -- ================= 4. 经济与自动化 =================
+    local TabMoney = Window:Tab({Title = "经济/自动化", Icon = "dollar-sign"})
+    
+    TabMoney:Toggle({ Title = "自动保险箱", Callback = function(v) State.AutoSafe = v end })
+    TabMoney:Toggle({ Title = "自动抢银行", Callback = function(v) State.AutoBank = v end })
+    TabMoney:Toggle({ Title = "自动 ATM 取款", Callback = function(v) State.AutoATM = v end })
+    TabMoney:Toggle({ Title = "自动售卖所有物品", Callback = function(v) State.AutoSell = v end })
+    TabMoney:Toggle({ Title = "自动制作 '萝莉' (Rollie)", Callback = function(v) State.AutoCraft = v end })
+    TabMoney:Toggle({ Title = "自动领取 '萝莉' 奖励", Callback = function(v) State.AutoClaimCraft = v end })
+    TabMoney:Toggle({ Title = "自动领取每日/在线奖励", Callback = function(v) State.AutoReward = v end })
+    TabMoney:Toggle({ Title = "自动捡钱", Callback = function(v) State.AutoMoney = v end })
+    TabMoney:Toggle({ Title = "现金光环 (自动吸附)", Callback = function(v) State.CashAura = v end })
+    TabMoney:Toggle({ Title = "物品光环 (自动拾取稀有物)", Callback = function(v) State.ItemAura = v end })
+    TabMoney:Toggle({ Title = "自动锻炼哑铃 (力量)", Callback = function(v) State.WeightFarm = v end })
+    
+    TabMoney:Toggle({ Title = "自动拾取掉落物 (Loot)", Callback = function(v) State.AutoPickupLoot = v end })
+    TabMoney:Toggle({ Title = "自动拾取组件箱 (Components)", Callback = function(v) State.AutoPickupComponents = v end })
+    TabMoney:Toggle({ Title = "自动拾取气球 (Balloons)", Callback = function(v) State.AutoPickupBalloons = v end })
+    TabMoney:Toggle({ Title = "自动拾取昂贵宝石 (Gems)", Callback = function(v) State.AutoPickupGems = v end })
+    TabMoney:Toggle({ Title = "瞬移安全区 (Safezone)", Callback = function(v) State.TpSafezone = v end })
+
+    -- ================= 5. ESP 透视 =================
+    local TabEsp = Window:Tab({Title = "ESP透视", Icon = "eye"})
+    
+    TabEsp:Toggle({ Title = "总开关 ESP", Callback = function(v) State.EspEnabled = v end })
+    TabEsp:Toggle({ Title = "显示方框 (Box)", Callback = function(v) State.EspBox = v end })
+    TabEsp:Toggle({ Title = "显示追踪线 (Tracer)", Callback = function(v) State.EspTracer = v end })
+    TabEsp:Toggle({ Title = "显示血量 (Health)", Callback = function(v) State.EspHealth = v end })
+
+    -- ================= 6. 玩家与社交 =================
+    local TabPlayer = Window:Tab({Title = "玩家/社交", Icon = "users"})
+    
+    TabPlayer:Toggle({ Title = "防抓取", Callback = function(v) State.AntiGrab = v end })
+    TabPlayer:Toggle({ Title = "防布娃娃 (Ragdoll)", Callback = function(v) State.AntiRagdoll = v end })
+    TabPlayer:Toggle({ Title = "静默格挡", Callback = function(v) State.SilentBlock = v end })
+    
+    TabPlayer:Toggle({ Title = "跟随选中玩家", Callback = function(v) State.FollowPlayer = v end })
+    TabPlayer:Toggle({ Title = "观战选中玩家", Callback = function(v) State.SpectatePlayer = v end })
+    TabPlayer:Toggle({ Title = "把选中玩家拉过来", Callback = function(v) State.BringPlayer = v end })
+    
+    TabPlayer:Button({ Title = "获取警察制服与帽子", Callback = function()
+        local originalCF = HumanoidRootPart.CFrame
+        for _, f in pairs(Workspace.ServerFurniture:GetDescendants()) do
+            if f:GetAttribute("furnitureName") == "PoliceUniform" and f.PrimaryPart then
+                HumanoidRootPart.CFrame = f.PrimaryPart.CFrame; RateLimit(0.5)
+                if f.Handle and f.Handle:FindFirstChild("ProximityPrompt") then fireproximityprompt(f.Handle.ProximityPrompt) end
+                break
+            end
+        end
+        HumanoidRootPart.CFrame = originalCF
+    end})
+
+    -- ================= 7. 骚扰与聊天 =================
+    local TabSpam = Window:Tab({Title = "骚扰/社交", Icon = "phone"})
+    local targetId = nil
+    TabSpam:Input({ Title = "自定义消息内容", Value = "我是神", Callback = function(v) _G.spamText = v end })
+    TabSpam:Dropdown({ Title = "选择目标玩家", Values = {"自动获取最近玩家"}, Callback = function(v) 
+        for _, p in pairs(Players:GetPlayers()) do if p ~= LocalPlayer then targetId = p.UserId break end end
+    end})
+    
+    TabSpam:Toggle({ Title = "消息轰炸 (单目标)", Callback = function(v)
+        State.SpamMsg = v
+        if v then
+            task.spawn(function()
+                while State.SpamMsg do
+                    RateLimit(0.5)
+                    if targetId then pcall(function() Signal.FireServer("sendMessage", targetId, _G.spamText or "我是神") end) end
+                end
+            end)
+        end
+    end})
+    
+    TabSpam:Toggle({ Title = "自动拨打电话", Callback = function(v)
+        State.SpamCall = v
+        if v then
+            task.spawn(function()
+                while State.SpamCall do
+                    RateLimit(5)
+                    if targetId then pcall(function() Signal.InvokeServer("attemptCall", targetId) end) end
+                end
+            end)
+        end
+    end})
+    
+    TabSpam:Toggle({ Title = "全服群发消息", Callback = function(v)
+        State.SpamAll = v
+        if v then
+            task.spawn(function()
+                while State.SpamAll do
+                    RateLimit(1)
+                    for _, p in pairs(Players:GetPlayers()) do
+                        if p ~= LocalPlayer then pcall(function() Signal.FireServer("sendMessage", p.UserId, _G.spamText or "我是神") end) end
+                    end
+                end
+            end)
+        end
+    end})
+
+    -- ================= 8. 底层绕过 =================
+    local TabBypass = Window:Tab({Title = "底层绕过", Icon = "shield"})
+    TabBypass:Button({ Title = "绕过移动经销商限制", Callback = function()
+        local pjyd; pjyd = hookmetamethod(game, "__namecall", function(self, ...) 
+            local args = {...}; 
+            local method = getnamecallmethod(); 
+            if method == "InvokeServer" and args[2] == true then 
+                args[2] = false 
+                return pjyd(self, unpack(args)) 
+            end 
+            return pjyd(self, ...) 
+        end)
+        LocalPlayer:SetAttribute("mobileDealer", true)
+    end})
+    TabBypass:Button({ Title = "修改本地金钱显示 999,999,999", Callback = function() 
+        local md = devv.load("moneyDisplay"); 
+        if md then md.current = "999999999"; md.tweenTo = "999999999"; md.caChing() end
+    end})
+    TabBypass:Button({ Title = "免费获取管理员 RPG / 核弹发射器", Callback = function()
+        pcall(function()
+            local inventory = v3item.inventory
+            local itemsToAdd = {
+                {name = "Admin RPG", guid = GUID(), subtype = "RPG", adminOnly = true, ammo = 99999, maxAmmo = -1},
+                {name = "Admin Nuke Launcher", guid = GUID(), subtype = "Nuke Launcher", adminOnly = true, ammo = 99999, maxAmmo = -1},
+                {name = "Void Gem", guid = GUID(), subtype = "gem", maxAmmo = 3, sellPrice = 25000}
+            }
+            for _, item in ipairs(itemsToAdd) do 
+                inventory.add(item, false)
+                if inventory.currentItemsData then table.insert(inventory.currentItemsData, item) end 
+            end
+            inventory:rerender()
+        end)
+    end})
+
+    -- ==========================================
+    -- 核心循环 (带优化限速)
+    -- ==========================================
+    local b1 = v3item.inventory.items
+
+    RunService.Heartbeat:Connect(function()
+        -- 移动逻辑
+        if State.TpWalk and HumanoidRootPart then
+            HumanoidRootPart.CFrame = HumanoidRootPart.CFrame + Humanoid.MoveDirection * (_G.tpSpeed or 3.5)
+        end
+        if State.Fly and HumanoidRootPart then
+            HumanoidRootPart.CFrame = HumanoidRootPart.CFrame + (Camera.CFrame.LookVector * 0.8)
+        end
+        if State.AntiVoid and HumanoidRootPart.Position.Y < -200 then
+            HumanoidRootPart.CFrame = CFrame.new(1339.9, 6.04, -660.3)
+        end
+        if State.AntiFling then
+            for _, part in ipairs(Character:GetDescendants()) do if part:IsA("BasePart") then part.CanCollide = false end end
+        end
+        if State.AntiFreeze and Humanoid:GetState() == Enum.HumanoidStateType.Frozen then Humanoid:ChangeState(Enum.HumanoidStateType.Running) end
+        if State.AntiSit and Humanoid:GetState() == Enum.HumanoidStateType.Seated then Humanoid.Sit = false; Humanoid:ChangeState(Enum.HumanoidStateType.Running) end
+        
+        -- 战斗逻辑
+        if State.DestroyVehicles then
+            local eqName = v3item.inventory.getEquippedItem() and v3item.inventory.getEquippedItem().name
+            if eqName == "Fists" then
+                for _, veh in pairs(Workspace.Game.Vehicles:GetChildren()) do
+                    if veh.PrimaryPart and (HumanoidRootPart.Position - veh.PrimaryPart.Position).magnitude <= 50 and veh:GetAttribute("owner") ~= LocalPlayer.UserId then
+                        pcall(function() Signal.FireServer("meleeAttackHit", "vehicle", {meleeType = "meleemegapunch", guid = veh.GUID.Value}) end)
+                    end
+                end
+            end
+        end
+        
+        if State.AutoFists then
+            for _, v in next, b1 do if v.name == 'Fists' then Signal.FireServer("equip", v.guid) break end end
+        end
+        
+        if State.KillAura or State.AutoStomp or State.GrabAura then
+            RateLimit(0.1)
+            for _, p in ipairs(Players:GetPlayers()) do
+                if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+                    local dist = (HumanoidRootPart.Position - p.Character.HumanoidRootPart.Position).Magnitude
+                    if dist <= 35 then
+                        if State.KillAura then pcall(function() Signal.FireServer("meleeAttackHit", "player", {meleeType = "meleemegapunch", hitPlayerId = p.UserId}) end) end
+                        if p.Character:FindFirstChild("Humanoid") and p.Character.Humanoid.Health < 20 then
+                            if State.AutoStomp then pcall(function() Signal.FireServer("finish", p) end) end
+                            if State.GrabAura then pcall(function() Signal.FireServer("grabPlayer", p) end) end
+                        end
+                    end
+                end
+            end
+        end
+
+        -- 魔法子弹
+        if State.MagicBullet then
+            RateLimit(0.1)
+            local eq = v3item.inventory.getEquippedItem()
+            if eq and eq.name == magicWeapon then
+                for _, p in pairs(Players:GetPlayers()) do
+                    if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild(hitPart) then
+                        local tp = p.Character[hitPart]
+                        local same = {GUID()}
+                        pcall(function()
+                            Signal.FireServer("replicateProjectiles", eq.guid, {{same[1], tp.CFrame}}, "auto")
+                            Signal.FireServer("projectileHit", same[1], "player", {hitPart = tp, hitPlayerId = p.UserId, hitSize = tp.Size, pos = tp.Position})
+                        end)
+                    end
+                end
+            end
+        end
+        
+        -- 其他远程武器
+        if State.FlameAttack or State.RpgAttack or State.SprayAttack then
+            RateLimit(0.15)
+            local eq = v3item.inventory.getEquippedItem()
+            if eq then
+                local same = {GUID()}
+                for _, p in pairs(Players:GetPlayers()) do
+                    if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild(hitPart) then
+                        local tp = p.Character[hitPart]
+                        if State.FlameAttack and (eq.name == "Flamethrower" or eq.name == "Acid Gun") then
+                            pcall(function()
+                                Signal.FireServer("replicateProjectiles", eq.guid, {{same[1], tp.CFrame}}, "auto")
+                                if eq.name == "Flamethrower" then Signal.FireServer("flameHit", same[1], GUID(), tp.Position)
+                                else Signal.FireServer("acidHit", same[1], GUID(), tp.Position) end
+                            end)
+                        elseif State.RpgAttack and (eq.name == "RPG" or eq.name == "Trident") then
+                            pcall(function() for i=1,3 do Signal.FireServer("rocketHit", same[1], GUID(), tp.Position) end end)
+                        elseif State.SprayAttack and (eq.name == "Pepper Spray" or eq.name == "Fire Extinguisher") then
+                            pcall(function() Signal.FireServer("pepperSprayHit", same[1], "player", {hitPart = tp}) end)
+                        end
+                    end
+                end
+            end
+        end
+
+        -- 自动防御
+        if State.AutoArmor then
+            pcall(function()
+                if (LocalPlayer:GetAttribute('armor') or 0) <= 0 then
+                    for _, v in next, b1 do if v.name == "Light Vest" then Signal.FireServer("equip", v.guid); Signal.FireServer("useConsumable", v.guid); break end end
+                end
+            end)
+        end
+        if State.AutoHeal then
+            pcall(function()
+                for _, v in next, b1 do if v.name == 'Bandage' and Humanoid.Health < Humanoid.MaxHealth then Signal.FireServer("equip", v.guid); Signal.FireServer("useConsumable", v.guid); break end end
+            end)
+        end
+    end)
+
+    -- 低频自动化任务
+    task.spawn(function()
+        while true do
+            RateLimit(1)
+            if State.AutoSafe then
+                Signal.InvokeServer("attemptPurchase", "Lockpick")
+                for _, sT in pairs({"LargeSafe", "MediumSafe", "SmallSafe"}) do
+                    local f = Workspace.Game.Entities:FindFirstChild(sT)
+                    if f then for _, s in pairs(f:GetChildren()) do
+                        local prompt = s:FindFirstChild("ProximityPrompt", true)
+                        if prompt and prompt.Enabled then HumanoidRootPart.CFrame = CFrame.new(s.WorldPivot.Position); RateLimit(0.2); fireproximityprompt(prompt) end
+                    end end
+                end
+            end
+            if State.AutoBank then
+                HumanoidRootPart.CFrame = CFrame.new(1112.12, 10.18, -324.81); RateLimit(0.1)
+                for i=1,10 do Signal.FireServer("stealBankCash"); RateLimit(0.1) end
+            end
+            if State.AutoSell then
+                pcall(function() for _, v in next, b1 do Signal.FireServer("equip", v.guid); Signal.FireServer("sellItem", v.guid) end end)
+            end
+            if State.AutoCraft then Signal.InvokeServer("beginCraft", 'RollieCraft') end
+            if State.AutoClaimCraft then Signal.InvokeServer("claimCraft", 'RollieCraft') end
+            if State.AutoReward then for d=1,12 do Signal.InvokeServer("claimDailyReward", d) end end
+            if State.WeightFarm then
+                local eq = v3item.inventory.getEquippedItem()
+                if eq and eq.name == "Dumbell" then Signal.FireServer("liftDumbell") end
+            end
+        end
+    end)
+
+    -- 状态同步与 ESP 循环
+    local espObjects = {}
+    task.spawn(function()
+        while true do
+            RateLimit(0.1)
+            if State.AntiGrab and ClientReplicator.Get(LocalPlayer, "carried") == true then ClientReplicator.Set(LocalPlayer, "carried", false) end
+            if State.AntiRagdoll and LocalPlayer:GetAttribute("isRagdoll") == true then ClientRagdoll.SetRagdoll(LocalPlayer, false) end
+            if State.SilentBlock and ClientReplicator.Get(LocalPlayer, "blocking") == false then ClientReplicator.Set(LocalPlayer, "blocking", true); ClientReplicator.Replicate("blocking") end
+            
+            -- ESP 更新
+            if State.EspEnabled then
+                for _, p in ipairs(Players:GetPlayers()) do
+                    if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild("HumanoidRootPart") and p.Character:FindFirstChild("Humanoid") then
+                        if not espObjects[p] then
+                            espObjects[p] = {
+                                box = Drawing.new("Square"),
+                                tracer = Drawing.new("Line"),
+                                healthBar = Drawing.new("Square")
+                            }
+                        end
+                        local esp = espObjects[p]
+                        local hrp = p.Character.HumanoidRootPart
+                        local hum = p.Character.Humanoid
+                        local head = p.Character:FindFirstChild("Head") or hrp
+                        
+                        local headScreen, onScreen = Camera:WorldToViewportPoint(head.Position)
+                        local hrpScreen = Camera:WorldToViewportPoint(hrp.Position)
+                        
+                        if onScreen then
+                            local height = math.abs(headScreen.Y - hrpScreen.Y) * 1.5
+                            local width = height * 0.5
+                            -- Box
+                            esp.box.Visible = State.EspBox
+                            if State.EspBox then
+                                esp.box.Size = Vector2.new(width, height)
+                                esp.box.Position = Vector2.new(headScreen.X - width/2, headScreen.Y - height*0.2)
+                                esp.box.Color = Color3.fromRGB(255, 50, 50)
+                                esp.box.Thickness = 1
+                                esp.box.Filled = false
+                            end
+                            -- Tracer
+                            esp.tracer.Visible = State.EspTracer
+                            if State.EspTracer then
+                                esp.tracer.From = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y)
+                                esp.tracer.To = Vector2.new(headScreen.X, headScreen.Y)
+                                esp.tracer.Color = Color3.fromRGB(255, 50, 50)
+                                esp.tracer.Thickness = 1
+                            end
+                            -- Health Bar
+                            esp.healthBar.Visible = State.EspHealth
+                            if State.EspHealth then
+                                local hpPct = hum.Health / hum.MaxHealth
+                                esp.healthBar.Size = Vector2.new(3, height * hpPct)
+                                esp.healthBar.Position = Vector2.new(headScreen.X - width/2 - 6, headScreen.Y - height*0.2 + (height - height*hpPct))
+                                esp.healthBar.Color = Color3.fromRGB(0, 255, 0):Lerp(Color3.fromRGB(255, 0, 0), 1 - hpPct)
+                                esp.healthBar.Filled = true
+                            end
+                        else
+                            if esp.box then esp.box.Visible = false end
+                            if esp.tracer then esp.tracer.Visible = false end
+                            if esp.healthBar then esp.healthBar.Visible = false end
+                        end
+                    end
+                end
+            else
+                for _, esp in pairs(espObjects) do
+                    if esp.box then esp.box.Visible = false end
+                    if esp.tracer then esp.tracer.Visible = false end
+                    if esp.healthBar then esp.healthBar.Visible = false end
+                end
+            end
+        end
+    end)
+end

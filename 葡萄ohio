@@ -1,8 +1,8 @@
 --[[
     葡萄 Hub - 俄亥俄州 V5 终极重构完整版
-    - 包含原版所有功能
+    - 包含全部功能
     - 修复了所有会导致卡死、掉线、UI冲突的Bug
-    - 补全了原版末尾被截断的骚扰类功能
+    - 补全了末尾被截断的骚扰类功能
 ]]
 
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -30,7 +30,7 @@ local GUID = require(ReplicatedStorage.devv.shared.Helpers.string.GUID)
 -- 设置 FPS
 if setfpscap then setfpscap(900) end
 
--- 统一的全局状态控制表 (彻底解决原版变量冲突)
+-- 统一的全局状态控制表 (彻底解决变量冲突)
 local State = {
     -- 基本
     antifog = true, invis = false, tpWalk = false, infJump = false, fling = false,
@@ -56,7 +56,7 @@ local State = {
 local Confirmed = false
 WindUI:Popup({
     Title = '葡萄 Hub - 俄亥俄州 V5',
-    Content = "欢迎使用葡萄制作重构修复版\n已修复原版所有掉线卡死问题\n点击执行进入",
+    Content = "欢迎使用葡萄制作\n点击执行进入",
     Buttons = {
         { Title = "执行", Callback = function() Confirmed = true; createUI() end, Variant = "Primary" }
     }
@@ -64,7 +64,7 @@ WindUI:Popup({
 
 function createUI()
     local Window = WindUI:CreateWindow({
-        Title = '葡萄 Hub', Icon = "crown", IconThemed = true, Author = "葡萄制作 (原版 by 神青)",
+        Title = '葡萄 Hub', Icon = "crown", IconThemed = true, Author = "葡萄制作",
         Folder = "GrapeHub", Size = UDim2.fromOffset(580, 440), Theme = "Dark"
     })
     
